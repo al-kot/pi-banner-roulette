@@ -24,7 +24,6 @@ import {
 	pickRandom,
 	readRouletteConfig,
 	userBannerDir,
-	writeLast,
 	type BannerEntry,
 	type RouletteConfig,
 } from "../lib/roulette.ts";
@@ -120,8 +119,6 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			if (!chosen) return;
-			// State is only used to avoid repeats in random mode; fixed startup ignores it.
-			if (config.banner === "random") writeLast(chosen.name);
 			applyHeader(ctx, chosen);
 			const suffix =
 				config.banner !== "random" && config.banner !== chosen.name

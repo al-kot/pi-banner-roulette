@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,10 +47,6 @@ export function userDataDir(): string {
 
 export function userBannerDir(): string {
 	return join(userDataDir(), "banners");
-}
-
-function statePath(): string {
-	return join(userDataDir(), "state.json");
 }
 
 export function readRouletteConfig(settings?: Record<string, unknown>): RouletteConfig {
@@ -144,24 +140,6 @@ export function discoverBanners(
 	return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function readLast(): string {
-	try {
-		const parsed = JSON.parse(readFileSync(statePath(), "utf8")) as { last?: unknown };
-		return typeof parsed.last === "string" ? parsed.last : "";
-	} catch {
-		return "";
-	}
-}
-
-export function writeLast(name: string): void {
-	try {
-		mkdirSync(userDataDir(), { recursive: true });
-		writeFileSync(statePath(), JSON.stringify({ last: name }, null, 2) + "\n");
-	} catch {
-		// Ignore state write failures; roulette still works.
-	}
-}
-
 export function pickRandom(banners: BannerEntry[], excludeName = ""): BannerEntry | undefined {
 	if (banners.length === 0) return undefined;
 	let pool = banners.filter((banner) => banner.name !== excludeName);
@@ -181,7 +159,5 @@ export function pickForStartup(banners: BannerEntry[], config: RouletteConfig): 
 				: `Banner "${config.banner}" not found.`,
 		};
 	}
-	const chosen = pickRandom(banners, readLast());
-	if (chosen) writeLast(chosen.name);
-	return { entry: chosen };
+	return { entry: pickRandom(banners) };
 }

@@ -1,13 +1,11 @@
 # pi-banner-roulette
 
-A Pi package that replaces the startup header with a random or fixed animated banner. One shared renderer draws every banner from compact binary `.bin` files, with centered layout, soft edge fade into the active theme background.
+A Pi package that replaces the startup header with a random or fixed animated banner.
 
 ![Actual Pi startup screen with banner roulette](media/pi-startup.gif)
 
 <details>
 <summary>Bundled animations</summary>
-
-All captured from Pi running with `-ne -e ./extensions/banner-roulette.ts`.
 
 | | |
 |---|---|
@@ -23,8 +21,6 @@ From GitHub:
 ```bash
 pi install git:github.com/al-kot/pi-banner-roulette
 ```
-
-Append `@<tag>` or `@<commit>` to pin a specific revision. The package declares `pi.extensions` in `package.json`; no global extension file is needed. Restart Pi or run `/reload`.
 
 ## Settings
 
@@ -46,17 +42,15 @@ Configure the plugin in `~/.pi/agent/settings.json` (or project `.pi/settings.js
 | `bannerDirs` | `["~/.pi/agent/banner-roulette/banners"]` | Directories scanned for `.bin` banners. Setting this replaces the default user directory. Relative paths resolve from `~/.pi/agent`; `~` is expanded. |
 | `includeBundled` | `true` | Include the package's bundled banners. |
 
-Directories are scanned in order (bundled first, then `bannerDirs`); later files override same-named earlier files. When `banner` is fixed, the state file is not read or written. If a fixed banner name is not found, Pi warns and falls back to a random available banner.
+Directories are scanned in order (bundled first, then `bannerDirs`); later files override same-named earlier files. If a fixed banner name is not found, Pi warns and falls back to a random available banner.
 
 ## Usage
 
-- Startup uses the fixed `banner` setting, or picks randomly while avoiding an immediate repeat when set to `"random"`.
+- Startup uses the fixed `banner` setting, or picks a random banner when set to `"random"`.
 - `/banner` — interactive picker (also includes `random`)
 - `/banner random` — roll a new banner for the current session
 - `/banner <name>` — switch directly, e.g. `/banner zuh-cat`
 - `/banner list` — show startup mode, search directories, and banners; `*` marks the current banner
-
-Switching takes effect immediately in the current session. In random mode `/banner` also updates `state.json`; in fixed mode startup stays pinned to the configured name.
 
 ## Adding banners
 
@@ -106,11 +100,9 @@ pi-banner-roulette/
 ├── package.json
 ├── extensions/banner-roulette.ts   Pi extension entry point + /banner command
 ├── lib/renderer.ts                 PIB1 loader + single TUI header renderer
-├── lib/roulette.ts                 Settings, discovery, state, random selection
+├── lib/roulette.ts                 Settings, discovery, random selection
 ├── banners/*.bin                   Bundled banners
 ├── media/pi-startup.gif            Actual Pi startup capture (uncanny-cat)
 ├── media/bundled/*.gif             Actual Pi captures for the other bundled banners
 └── tools/gif_to_bin.py             GIF/WebP to PIB1 converter
 ```
-
-In random mode, the last picked banner is stored in `~/.pi/agent/banner-roulette/state.json`.
