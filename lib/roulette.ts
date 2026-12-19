@@ -1,14 +1,37 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBanner, type BannerData } from "./renderer.ts";
+
+export type BannerSource = "bundled" | "user" | "custom";
 
 export interface BannerEntry {
 	name: string;
 	data: BannerData;
-	source: "bundled" | "user";
+	source: BannerSource;
 }
+
+export interface RouletteConfig {
+	/** "random" or an exact banner name. */
+	banner: string;
+	/** Custom banner directories; undefined means the default user directory. */
+	bannerDirs?: string[];
+	/** Include the package's bundled banners (default true). */
+	includeBundled: boolean;
+}
+
+export interface BannerLocation {
+	dir: string;
+	source: BannerSource;
+}
+
+export interface StartupPick {
+	entry?: BannerEntry;
+	warning?: string;
+}
+
+export const SETTINGS_KEY = "bannerRoulette";
 
 const LIB_DIR = dirname(fileURLToPath(import.meta.url));
 export const PACKAGE_ROOT = resolve(LIB_DIR, "..");
@@ -30,7 +53,61 @@ function statePath(): string {
 	return join(userDataDir(), "state.json");
 }
 
-function loadBinDir(dir: string, source: "bundled" | "user"): BannerEntry[] {
+export function readRouletteConfig(settings?: Record<string, unknown>): RouletteConfig {
+	const raw = settings?.[SETTINGS_KEY];
+	const obj =
+		raw && typeof raw === "object" && !Array.isArray(raw)
+			? (raw as Record<string, unknown>)
+			: {};
+	const bannerRaw = typeof obj.banner === "string" ? obj.banner.trim() : "";
+	const banner = bannerRaw || "random";
+	const includeBundled = obj.includeBundled !== false;
+
+	let bannerDirs: string[] | undefined;
+	if (Object.prototype.hasOwnProperty.call(obj, "bannerDirs")) {
+		const value = obj.bannerDirs;
+		const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+		bannerDirs = list
+			.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+			.map((item) => item.trim());
+	}
+
+	return bannerDirs === undefined
+		? { banner, includeBundled }
+		: { banner, bannerDirs, includeBundled };
+}
+
+function resolveBannerDir(input: string): string {
+	let expanded = input;
+	if (input === "~") {
+		expanded = homedir();
+	} else if (input.startsWith("~/")) {
+		expanded = join(homedir(), input.slice(2));
+	}
+	return isAbsolute(expanded) ? resolve(expanded) : resolve(agentDir(), expanded);
+}
+
+export function bannerLocations(config: RouletteConfig): BannerLocation[] {
+	const locations: BannerLocation[] = [];
+	if (config.includeBundled) {
+		locations.push({ dir: BUNDLED_BANNER_DIR, source: "bundled" });
+	}
+	const defaultUserDir = resolve(userBannerDir());
+	const dirs = config.bannerDirs ?? [defaultUserDir];
+	const seen = new Set(locations.map((location) => location.dir));
+	for (const raw of dirs) {
+		const dir = resolveBannerDir(raw);
+		if (seen.has(dir)) continue;
+		seen.add(dir);
+		locations.push({
+			dir,
+			source: dir === defaultUserDir ? "user" : "custom",
+		});
+	}
+	return locations;
+}
+
+function loadBinDir(dir: string, source: BannerSource): BannerEntry[] {
 	let files: string[] = [];
 	try {
 		files = readdirSync(dir)
@@ -54,14 +131,15 @@ function loadBinDir(dir: string, source: "bundled" | "user"): BannerEntry[] {
 	return entries;
 }
 
-/** Discover bundled banners plus user banners (user files override same-named bundled ones). */
-export function discoverBanners(): BannerEntry[] {
+/** Discover banners from bundled and configured directories; later dirs override earlier same-name files. */
+export function discoverBanners(
+	config: RouletteConfig = readRouletteConfig(),
+): BannerEntry[] {
 	const byName = new Map<string, BannerEntry>();
-	for (const entry of loadBinDir(BUNDLED_BANNER_DIR, "bundled")) {
-		byName.set(entry.name, entry);
-	}
-	for (const entry of loadBinDir(userBannerDir(), "user")) {
-		byName.set(entry.name, entry);
+	for (const location of bannerLocations(config)) {
+		for (const entry of loadBinDir(location.dir, location.source)) {
+			byName.set(entry.name, entry);
+		}
 	}
 	return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -91,8 +169,19 @@ export function pickRandom(banners: BannerEntry[], excludeName = ""): BannerEntr
 	return pool[Math.floor(Math.random() * pool.length)];
 }
 
-export function pickForStartup(banners: BannerEntry[]): BannerEntry | undefined {
+export function pickForStartup(banners: BannerEntry[], config: RouletteConfig): StartupPick {
+	if (config.banner !== "random") {
+		const fixed = banners.find((banner) => banner.name === config.banner);
+		if (fixed) return { entry: fixed };
+		const fallback = pickRandom(banners);
+		return {
+			entry: fallback,
+			warning: fallback
+				? `Banner "${config.banner}" not found; using "${fallback.name}".`
+				: `Banner "${config.banner}" not found.`,
+		};
+	}
 	const chosen = pickRandom(banners, readLast());
 	if (chosen) writeLast(chosen.name);
-	return chosen;
+	return { entry: chosen };
 }

@@ -1,9 +1,13 @@
 /**
- * Banner roulette — replaces Pi's startup header with a random animated banner.
+ * Banner roulette — replaces Pi's startup header with a random or fixed animated banner.
  *
- * Bundled banners live in ../banners/*.bin. User banners live in
- * ~/.pi/agent/banner-roulette/banners/*.bin and join the roulette automatically.
- * Use /banner to list or switch banners during a session.
+ * Settings live under "bannerRoulette" in Pi settings.json:
+ *   banner          "random" (default) or an exact banner name
+ *   bannerDirs      custom .bin directories (replaces the default user dir)
+ *   includeBundled  include bundled banners (default true)
+ *
+ * Bundled banners live in ../banners/*.bin. User banners default to
+ * ~/.pi/agent/banner-roulette/banners/*.bin. Use /banner to list or switch banners.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -14,12 +18,15 @@ import {
 	type TuiLike,
 } from "../lib/renderer.ts";
 import {
+	bannerLocations,
 	discoverBanners,
 	pickForStartup,
 	pickRandom,
+	readRouletteConfig,
 	userBannerDir,
 	writeLast,
 	type BannerEntry,
+	type RouletteConfig,
 } from "../lib/roulette.ts";
 
 let currentName: string | undefined;
@@ -36,27 +43,36 @@ function emptyHeader(): HeaderComponent {
 	return { render: () => [], invalidate() {} };
 }
 
+function getConfig(pi: ExtensionAPI): RouletteConfig {
+	return readRouletteConfig(pi.getSettings() as Record<string, unknown>);
+}
+
+function bannerLabel(entry: BannerEntry): string {
+	return entry.source === "bundled" ? entry.name : `${entry.name} (${entry.source})`;
+}
+
 export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
-		const banners = discoverBanners();
-		const chosen = pickForStartup(banners);
-		if (!chosen) {
+		const config = getConfig(pi);
+		const banners = discoverBanners(config);
+		const picked = pickForStartup(banners, config);
+		if (picked.warning) ctx.ui.notify(picked.warning, "warning");
+		if (!picked.entry) {
 			currentName = undefined;
 			ctx.ui.setHeader(() => emptyHeader());
-			ctx.ui.notify(
-				`No banners found. Add .bin files to ${userBannerDir()}`,
-				"warning",
-			);
+			const dirs = bannerLocations(config).map((location) => location.dir).join(", ");
+			ctx.ui.notify(`No banners found. Checked: ${dirs || userBannerDir()}`, "warning");
 			return;
 		}
-		applyHeader(ctx, chosen);
+		applyHeader(ctx, picked.entry);
 	});
 
 	pi.registerCommand("banner", {
 		description: "List or switch banner (no args: picker; random; <name>)",
 		getArgumentCompletions: (prefix: string) => {
-			const values = ["list", "random", ...discoverBanners().map((b) => b.name)];
+			const config = getConfig(pi);
+			const values = ["list", "random", ...discoverBanners(config).map((b) => b.name)];
 			const items = values
 				.filter((value) => value.startsWith(prefix))
 				.map((value) => ({ value, label: value }));
@@ -65,20 +81,23 @@ export default function (pi: ExtensionAPI) {
 		handler: async (args, ctx) => {
 			if (ctx.mode !== "tui") return;
 			const arg = args.trim();
-			const banners = discoverBanners();
+			const config = getConfig(pi);
+			const banners = discoverBanners(config);
 			if (banners.length === 0) {
-				ctx.ui.notify(`No banners found. Add .bin files to ${userBannerDir()}`, "warning");
+				const dirs = bannerLocations(config).map((location) => location.dir).join(", ");
+				ctx.ui.notify(`No banners found. Checked: ${dirs || userBannerDir()}`, "warning");
 				return;
 			}
 
 			if (arg === "list") {
+				const startup = config.banner === "random" ? "random" : `fixed: ${config.banner}`;
 				const lines = banners
-					.map((banner) => `${banner.name === currentName ? "*" : " "} ${banner.name}${banner.source === "user" ? " (user)" : ""}`)
+					.map((banner) => `${banner.name === currentName ? "*" : " "} ${bannerLabel(banner)}`)
 					.join("\n");
-				ctx.ui.notify(
-					`Banners (* = current):\n${lines}\n\nUser banners: ${userBannerDir()}`,
-					"info",
-				);
+				const dirs = bannerLocations(config)
+					.map((location) => `${location.dir} (${location.source})`)
+					.join("\n  ");
+				ctx.ui.notify(`Startup: ${startup}\nDirs:\n  ${dirs}\n\nBanners (* = current):\n${lines}`, "info");
 				return;
 			}
 
@@ -101,9 +120,14 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			if (!chosen) return;
-			writeLast(chosen.name);
+			// State is only used to avoid repeats in random mode; fixed startup ignores it.
+			if (config.banner === "random") writeLast(chosen.name);
 			applyHeader(ctx, chosen);
-			ctx.ui.notify(`Banner: ${chosen.name}`, "info");
+			const suffix =
+				config.banner !== "random" && config.banner !== chosen.name
+					? ` (startup fixed to ${config.banner})`
+					: "";
+			ctx.ui.notify(`Banner: ${chosen.name}${suffix}`, "info");
 		},
 	});
 }

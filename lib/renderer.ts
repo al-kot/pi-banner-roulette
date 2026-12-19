@@ -17,7 +17,6 @@
 
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
-import { VERSION } from "@earendil-works/pi-coding-agent";
 import {
 	backgroundAnsi,
 	colorToRgb,
@@ -190,7 +189,6 @@ export function createHeader(data: BannerData, tui: TuiLike, theme: ThemeLike): 
 		return code;
 	};
 
-	const versionText = `v${VERSION}`;
 	let frameIndex = 0;
 	let cachedFrame = -1;
 	let cachedWidth = -1;
@@ -251,7 +249,6 @@ export function createHeader(data: BannerData, tui: TuiLike, theme: ThemeLike): 
 		for (let y = 0; y < rows; y++) {
 			lines.push(center(truncateToWidth(buildLine(frameOffset, y), width), width));
 		}
-		lines.push(center(theme.fg("dim", versionText), width));
 		cachedFrame = frameIndex;
 		cachedWidth = width;
 		cachedLines = lines;
