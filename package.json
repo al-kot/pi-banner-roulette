@@ -1,0 +1,29 @@
+{
+  "name": "pi-banner-roulette",
+  "version": "0.1.0",
+  "description": "Meme banner roulette header for Pi, with a single binary banner renderer and GIF/WebP converter.",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "banner",
+    "header"
+  ],
+  "files": [
+    "extensions",
+    "lib",
+    "banners",
+    "tools",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/banner-roulette.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}
